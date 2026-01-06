@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from flask_login import login_required
+from flask_login import login_required, current_user
 from models import db, Project, TestCase, CaseStep
 import json
 
@@ -16,9 +16,11 @@ def get_cases(project_id):
         {
             'id': case.id,
             'project_id': case.project_id,
+            'api_id': case.api_id,
             'name': case.name,
             'description': case.description,
             'sort': case.sort,
+            'creator_id': case.creator_id,
             'created_at': case.created_at.isoformat(),
             'updated_at': case.updated_at.isoformat()
         } for case in cases
@@ -33,11 +35,11 @@ def create_case(project_id):
     name = data.get('name')
     description = data.get('description')
     sort = data.get('sort', 0)
+    api_id = data.get('api_id')
     
     if not name:
         return jsonify({'code': 1, 'msg': 'Case name is required'}), 400
     
-    # 检查同一项目下用例名是否已存在
     if TestCase.query.filter_by(project_id=project_id, name=name).first():
         return jsonify({'code': 1, 'msg': 'Case name already exists in this project'}), 400
     
@@ -45,7 +47,9 @@ def create_case(project_id):
         project_id=project_id,
         name=name,
         description=description,
-        sort=sort
+        sort=sort,
+        api_id=api_id,
+        creator_id=current_user.id
     )
     
     db.session.add(new_case)
@@ -54,9 +58,11 @@ def create_case(project_id):
     return {
         'id': new_case.id,
         'project_id': new_case.project_id,
+        'api_id': new_case.api_id,
         'name': new_case.name,
         'description': new_case.description,
         'sort': new_case.sort,
+        'creator_id': new_case.creator_id,
         'created_at': new_case.created_at.isoformat(),
         'updated_at': new_case.updated_at.isoformat()
     }
@@ -69,9 +75,11 @@ def get_case(id):
     return {
         'id': case.id,
         'project_id': case.project_id,
+        'api_id': case.api_id,
         'name': case.name,
         'description': case.description,
         'sort': case.sort,
+        'creator_id': case.creator_id,
         'created_at': case.created_at.isoformat(),
         'updated_at': case.updated_at.isoformat()
     }
@@ -85,9 +93,9 @@ def update_case(id):
     name = data.get('name')
     description = data.get('description')
     sort = data.get('sort')
+    api_id = data.get('api_id')
     
     if name:
-        # 检查同一项目下用例名是否已存在（排除当前用例）
         existing = TestCase.query.filter(
             TestCase.name == name,
             TestCase.project_id == case.project_id,
@@ -103,14 +111,19 @@ def update_case(id):
     if sort is not None:
         case.sort = sort
     
+    if api_id is not None:
+        case.api_id = api_id
+    
     db.session.commit()
     
     return {
         'id': case.id,
         'project_id': case.project_id,
+        'api_id': case.api_id,
         'name': case.name,
         'description': case.description,
         'sort': case.sort,
+        'creator_id': case.creator_id,
         'created_at': case.created_at.isoformat(),
         'updated_at': case.updated_at.isoformat()
     }
@@ -123,63 +136,6 @@ def delete_case(id):
     db.session.delete(case)
     db.session.commit()
     return {'message': 'Test case deleted successfully'}
-
-@test_case_bp.route('/cases/<id>/copy', methods=['POST'])
-@login_required
-def copy_case(id):
-    """复制测试用例"""
-    original_case = TestCase.query.get_or_404(id)
-    
-    # 创建新用例
-    new_case = TestCase(
-        project_id=original_case.project_id,
-        name=f"{original_case.name} (Copy)",
-        description=original_case.description,
-        sort=original_case.sort
-    )
-    db.session.add(new_case)
-    db.session.flush()  # 获取新用例ID
-    
-    # 复制用例步骤
-    for step in original_case.steps:
-        new_step = CaseStep(
-            case_id=new_case.id,
-            step_type=step.step_type,
-            name=step.name,
-            sort=step.sort,
-            enabled=step.enabled
-        )
-        db.session.add(new_step)
-        db.session.flush()  # 获取新步骤ID
-        
-        # 复制步骤配置
-        for config in step.configs:
-            new_config = type(config)(
-                step_id=new_step.id,
-                env_id=config.env_id,
-                method=config.method,
-                path=config.path,
-                headers=config.headers,
-                params=config.params,
-                data=config.data,
-                files=config.files,
-                timeout=config.timeout,
-                extracts=config.extracts,
-                asserts=config.asserts
-            )
-            db.session.add(new_config)
-    
-    db.session.commit()
-    
-    return {
-        'id': new_case.id,
-        'project_id': new_case.project_id,
-        'name': new_case.name,
-        'description': new_case.description,
-        'sort': new_case.sort,
-        'created_at': new_case.created_at.isoformat(),
-        'updated_at': new_case.updated_at.isoformat()
-    }
 
 @test_case_bp.route('/cases/<case_id>/steps', methods=['GET'])
 @login_required
@@ -195,6 +151,7 @@ def get_case_steps(case_id):
             'name': step.name,
             'sort': step.sort,
             'enabled': step.enabled,
+            'creator_id': step.creator_id,
             'created_at': step.created_at.isoformat(),
             'updated_at': step.updated_at.isoformat()
         } for step in steps

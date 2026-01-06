@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from flask_login import login_required
+from flask_login import login_required, current_user
 from models import db, Project
 
 # 创建蓝图
@@ -15,6 +15,7 @@ def get_projects():
             'id': project.id,
             'name': project.name,
             'description': project.description,
+            'creator_id': project.creator_id,
             'created_at': project.created_at.isoformat(),
             'updated_at': project.updated_at.isoformat()
         } for project in projects
@@ -31,13 +32,13 @@ def create_project():
     if not name:
         return jsonify({'code': 1, 'msg': 'Project name is required'}), 400
     
-    # 检查项目名是否已存在
     if Project.query.filter_by(name=name).first():
         return jsonify({'code': 1, 'msg': 'Project name already exists'}), 400
     
     new_project = Project(
         name=name,
-        description=description
+        description=description,
+        creator_id=current_user.id
     )
     
     db.session.add(new_project)
@@ -47,6 +48,7 @@ def create_project():
         'id': new_project.id,
         'name': new_project.name,
         'description': new_project.description,
+        'creator_id': new_project.creator_id,
         'created_at': new_project.created_at.isoformat(),
         'updated_at': new_project.updated_at.isoformat()
     }
@@ -60,6 +62,7 @@ def get_project(id):
         'id': project.id,
         'name': project.name,
         'description': project.description,
+        'creator_id': project.creator_id,
         'created_at': project.created_at.isoformat(),
         'updated_at': project.updated_at.isoformat()
     }
@@ -74,7 +77,6 @@ def update_project(id):
     description = data.get('description')
     
     if name:
-        # 检查项目名是否已存在（排除当前项目）
         existing = Project.query.filter(Project.name == name, Project.id != id).first()
         if existing:
             return jsonify({'code': 1, 'msg': 'Project name already exists'}), 400
@@ -89,6 +91,7 @@ def update_project(id):
         'id': project.id,
         'name': project.name,
         'description': project.description,
+        'creator_id': project.creator_id,
         'created_at': project.created_at.isoformat(),
         'updated_at': project.updated_at.isoformat()
     }

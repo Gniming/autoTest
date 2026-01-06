@@ -1,50 +1,49 @@
 from flask import Blueprint, request, jsonify
-from flask_login import login_required
+from flask_login import login_required, current_user
 from models import db, Project, Env
 
 # 创建蓝图
 env_bp = Blueprint('env', __name__)
 
-@env_bp.route('/projects/<project_id>/envs', methods=['GET'])
+@env_bp.route('/envs', methods=['GET'])
 @login_required
-def get_envs(project_id):
-    """获取项目下的环境列表"""
-    Project.query.get_or_404(project_id)
-    envs = Env.query.filter_by(project_id=project_id).order_by(Env.created_at.desc()).all()
+def get_envs():
+    """获取所有环境列表"""
+    envs = Env.query.order_by(Env.created_at.desc()).all()
     return [
         {
             'id': env.id,
-            'project_id': env.project_id,
             'name': env.name,
             'base_url': env.base_url,
             'description': env.description,
+            'creator_id': env.creator_id,
             'created_at': env.created_at.isoformat(),
             'updated_at': env.updated_at.isoformat()
         } for env in envs
     ]
 
-@env_bp.route('/projects/<project_id>/envs', methods=['POST'])
+@env_bp.route('/envs', methods=['POST'])
 @login_required
-def create_env(project_id):
-    """创建项目环境"""
-    Project.query.get_or_404(project_id)
+def create_env():
+    """创建新环境"""
     data = request.get_json()
     name = data.get('name')
     base_url = data.get('base_url')
     description = data.get('description')
+    project_id = data.get('project_id')
     
     if not name or not base_url:
         return jsonify({'code': 1, 'msg': 'Name and base_url are required'}), 400
     
-    # 检查同一项目下环境名是否已存在
-    if Env.query.filter_by(project_id=project_id, name=name).first():
-        return jsonify({'code': 1, 'msg': 'Environment name already exists in this project'}), 400
+    if Env.query.filter_by(name=name).first():
+        return jsonify({'code': 1, 'msg': 'Environment name already exists'}), 400
     
     new_env = Env(
-        project_id=project_id,
         name=name,
         base_url=base_url,
-        description=description
+        description=description,
+        project_id=project_id,
+        creator_id=current_user.id
     )
     
     db.session.add(new_env)
@@ -52,13 +51,33 @@ def create_env(project_id):
     
     return {
         'id': new_env.id,
-        'project_id': new_env.project_id,
         'name': new_env.name,
         'base_url': new_env.base_url,
         'description': new_env.description,
+        'project_id': new_env.project_id,
+        'creator_id': new_env.creator_id,
         'created_at': new_env.created_at.isoformat(),
         'updated_at': new_env.updated_at.isoformat()
     }
+
+@env_bp.route('/projects/<project_id>/envs', methods=['GET'])
+@login_required
+def get_envs_by_project(project_id):
+    """获取指定项目的环境列表"""
+    Project.query.get_or_404(project_id)
+    envs = Env.query.filter_by(project_id=project_id).order_by(Env.created_at.desc()).all()
+    return [
+        {
+            'id': env.id,
+            'name': env.name,
+            'base_url': env.base_url,
+            'description': env.description,
+            'project_id': env.project_id,
+            'creator_id': env.creator_id,
+            'created_at': env.created_at.isoformat(),
+            'updated_at': env.updated_at.isoformat()
+        } for env in envs
+    ]
 
 @env_bp.route('/envs/<id>', methods=['GET'])
 @login_required
@@ -67,10 +86,10 @@ def get_env(id):
     env = Env.query.get_or_404(id)
     return {
         'id': env.id,
-        'project_id': env.project_id,
         'name': env.name,
         'base_url': env.base_url,
         'description': env.description,
+        'creator_id': env.creator_id,
         'created_at': env.created_at.isoformat(),
         'updated_at': env.updated_at.isoformat()
     }
@@ -86,14 +105,12 @@ def update_env(id):
     description = data.get('description')
     
     if name:
-        # 检查同一项目下环境名是否已存在（排除当前环境）
         existing = Env.query.filter(
             Env.name == name,
-            Env.project_id == env.project_id,
             Env.id != id
         ).first()
         if existing:
-            return jsonify({'code': 1, 'msg': 'Environment name already exists in this project'}), 400
+            return jsonify({'code': 1, 'msg': 'Environment name already exists'}), 400
         env.name = name
     
     if base_url:
@@ -106,10 +123,10 @@ def update_env(id):
     
     return {
         'id': env.id,
-        'project_id': env.project_id,
         'name': env.name,
         'base_url': env.base_url,
         'description': env.description,
+        'creator_id': env.creator_id,
         'created_at': env.created_at.isoformat(),
         'updated_at': env.updated_at.isoformat()
     }

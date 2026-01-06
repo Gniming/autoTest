@@ -1,7 +1,7 @@
 import requests
 import json
 from datetime import datetime
-from models import db, Task, TestCase, CaseStep, StepConfig, Env
+from models import db, Task, TestCase, CaseStep, RequestData, Extract, AssertRule, Env
 from utils.variable_resolver import VariableResolver
 from utils.extractor import Extractor
 from utils.assertor import Assertor
@@ -61,9 +61,9 @@ class ExecutionEngine:
             步骤配置对象
         """
         # 先找特定环境配置，如果没有再找默认配置
-        config = StepConfig.query.filter_by(step_id=step_id, env_id=self.task.env_id).first()
+        config = RequestData.query.filter_by(step_id=step_id, env_id=self.task.env_id).first()
         if not config:
-            config = StepConfig.query.filter_by(step_id=step_id, env_id=None).first()
+            config = RequestData.query.filter_by(step_id=step_id, env_id=None).first()
         return config
     
     def _resolve_config(self, config):
@@ -75,9 +75,6 @@ class ExecutionEngine:
         Returns:
             解析后的配置字典
         """
-        # 解析路径
-        path = self.variable_resolver.resolve(config.path)
-        
         # 解析请求头
         headers = {}
         if config.headers:
@@ -105,13 +102,44 @@ class ExecutionEngine:
             except json.JSONDecodeError:
                 logger.warning(f"Invalid data format for step {config.step_id}")
         
+        # 获取提取规则
+        extract_rules = Extract.query.filter_by(step_id=config.step_id, env_id=self.task.env_id).all()
+        if not extract_rules:
+            extract_rules = Extract.query.filter_by(step_id=config.step_id, env_id=None).all()
+        
+        # 转换提取规则为旧格式
+        extracts = []
+        for rule in extract_rules:
+            extracts.append({
+                'var_name': rule.var_name,
+                'expression': rule.expression,
+                'scope': rule.scope
+            })
+        
+        # 获取断言规则
+        assert_rules = AssertRule.query.filter_by(step_id=config.step_id, env_id=self.task.env_id).all()
+        if not assert_rules:
+            assert_rules = AssertRule.query.filter_by(step_id=config.step_id, env_id=None).all()
+        
+        # 转换断言规则为旧格式
+        asserts = []
+        for rule in assert_rules:
+            asserts.append({
+                'type': rule.assert_type,
+                'expect_value': rule.expect_value,
+                'actual_source': rule.actual_source,
+                'description': rule.description
+            })
+        
         return {
-            'method': config.method,
-            'path': path,
+            'method': 'GET',  # 默认方法
+            'path': '',  # 默认路径
             'headers': headers,
             'params': params,
             'data': data,
-            'timeout': config.timeout
+            'timeout': config.timeout,
+            'extracts': json.dumps(extracts),
+            'asserts': json.dumps(asserts)
         }
     
     def _send_request(self, step, config):

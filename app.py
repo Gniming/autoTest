@@ -2,6 +2,7 @@ from flask import Flask, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_bcrypt import Bcrypt
 from flask_login import LoginManager, login_required, current_user
+from flask_cors import CORS
 from models import db, User
 from config import config
 import logging
@@ -29,6 +30,9 @@ def create_app(config_name=None):
     login_manager.login_view = 'auth.login'
     login_manager.login_message = 'Please login to access this page.'
     login_manager.login_message_category = 'info'
+    
+    # 配置CORS
+    CORS(app, origins=['http://localhost:5173'], supports_credentials=True)
     
     # 用户加载函数
     @login_manager.user_loader
@@ -58,20 +62,20 @@ def create_app(config_name=None):
         wrapper.__name__ = func.__name__
         return wrapper
     
-    # 应用统一响应格式
-    app.response_class = jsonify
-    
     # 注册蓝图
     from routes.auth import auth_bp
     from routes.project import project_bp
     from routes.env import env_bp
+    from routes.api import api_bp
     from routes.test_case import test_case_bp
     from routes.step import step_bp
     from routes.task import task_bp
     
+    # 使用传统的Flask蓝图注册
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(project_bp, url_prefix='/api/projects')
     app.register_blueprint(env_bp, url_prefix='/api')
+    app.register_blueprint(api_bp, url_prefix='/api')
     app.register_blueprint(test_case_bp, url_prefix='/api')
     app.register_blueprint(step_bp, url_prefix='/api')
     app.register_blueprint(task_bp, url_prefix='/api')
@@ -84,7 +88,13 @@ def create_app(config_name=None):
             'msg': 'success',
             'data': 'API Auto Test Platform is running'
         })
-    
+
+    # 提供swagger.json文件访问
+    @app.route('/api/swagger.json', methods=['GET'])
+    def swagger_json():
+        with open('swagger.json', 'r') as f:
+            return f.read()
+
     # 全局404处理
     @app.errorhandler(404)
     def not_found(error):
@@ -110,4 +120,4 @@ def create_app(config_name=None):
 # 主函数
 if __name__ == '__main__':
     app = create_app()
-    app.run(host='0.0.0.0', port=5000, debug=app.config['DEBUG'])
+    app.run(host='0.0.0.0', port=5001, debug=app.config['DEBUG'])
